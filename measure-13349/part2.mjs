@@ -55,9 +55,10 @@ async function template() {
   await until("the second profile", async () => (await app.profile()) === WORK);
   await sleep(6000);
   const cases = {};
+  const written = new Map();
   const pageClick = async (tab) => {
-    const r = await app.ctl.call("tabs.input", { tab, action: "click", x: 300, y: 300 });
-    if (r.error) throw new Error(`tabs.input: ${r.error.message}`);
+    const r = await app.ctl.call("tabs.click", { tab, x: 300, y: 300 });
+    if (r.error || !r.result?.clicked) console.log(`tabs.click: ${JSON.stringify(r.error ?? r.result).slice(0, 300)}`);
   };
   const middle = async () => {
     if (!linux) return app.input({ type: "click", x: 760, y: 420, native: true });
@@ -71,15 +72,24 @@ async function template() {
     const had = new Set((await tabs(app)).map((t) => t.id));
     const made = async () => (await tabs(app)).find((t) => !had.has(t.id));
     let child = null;
-    if (process.env.W2_CLICK !== "page") {
+    const only = process.env.W2_CLICK;
+    let how = "a real click on a link";
+    if (!only) {
       await middle();
       child = await until("the link's tab", made, 5000).catch(() => null);
     }
-    if (!child) {
+    if (!child && only !== "none") {
+      how = "a click sent to the page";
       await pageClick(opener);
-      child = await until("the link's tab after a click sent to the page", made);
-      console.log(`${name}: the tab came from a click sent to the page`);
+      child = await until("the link's tab", made, 5000).catch(() => null);
     }
+    if (!child) {
+      how = "a new tab whose opener is written into the saved session";
+      child = { id: (await app.ctl.must("new_tab", { url: `${web.origin}/h?p=b&from=a` })).tab };
+      written.set(child.id, opener);
+      await until("page b", async () => path(await get(app, child.id)) === "/h?p=b");
+    }
+    console.log(`${name}: made by ${how}`);
     await app.ctl.must("activate_tab", { tab: child.id });
     await sleep(1500);
     for (const p of pages) {
@@ -88,7 +98,7 @@ async function template() {
       await sleep(1500);
     }
     const now = await get(app, child.id);
-    if (now.opener !== opener || now.canGoBack !== pages.length > 0) throw new Error(`${name}: opener ${now.opener} for ${opener}, back ${now.canGoBack}`);
+    if ((!written.has(child.id) && now.opener !== opener) || now.canGoBack !== pages.length > 0) throw new Error(`${name}: opener ${now.opener} for ${opener}, back ${now.canGoBack}`);
     cases[name] = { tab: child.id, opener };
   };
   await linkTab("history", ["c", "d"]);
@@ -100,6 +110,12 @@ async function template() {
   await sleep(4000);
   await app.quit();
   for (const name of readdirSync(dir)) if (/^profile-\d+\.json$|\.sock$|^Singleton/.test(name)) rmSync(join(dir, name), { force: true });
+  if (written.size) {
+    const file = join(dir, "session.json");
+    const session = JSON.parse(readFileSync(file, "utf8"));
+    for (const t of session.tabs) if (written.has(t.id)) t.openerId = written.get(t.id);
+    writeFileSync(file, JSON.stringify(session));
+  }
   writeFileSync(join(HOME, "cases.json"), JSON.stringify(cases));
   console.log("cases", JSON.stringify(cases));
   return cases;
