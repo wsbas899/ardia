@@ -372,6 +372,29 @@ test("win11-vm.sh run puts the current lab key on the unattend disc, and only wh
   assert.match(readFileSync(join(here, "win11/lab-firstlogon.ps1"), "utf8"), /lab-ssh-key\.ps1/);
 });
 
+test("win11-vm.sh ssh and status share one login, so polling can't lock the Windows account", (t) => {
+  const root = mkdtempSync(join(scratch, "win-ssh-"));
+  const [bin, vm, log] = [join(root, "bin"), join(root, "vm"), join(root, "ssh.log")];
+  mkdirSync(bin);
+  mkdirSync(vm);
+  writeFileSync(join(bin, "ssh"), `#!/bin/bash\nprintf '%s\\t' "$@" >>"${log}"\necho >>"${log}"\n`, { mode: 0o755 });
+  const qemu = spawn("bash", ["-c", 'exec -a "qemu-system-aarch64 -name ardia-win11 " sleep 60'], { stdio: "ignore" });
+  t.after(() => qemu.kill());
+  writeFileSync(join(vm, "qemu.pid"), `${qemu.pid}\n`);
+  const lab = (...args) => run("win11-vm.sh", args, { ARDIA_LAB_WIN_ROOT: root, ARDIA_LAB_WIN_DIR: vm, ARDIA_LAB_WIN_VM: "ardia-win11", PATH: `${bin}:${process.env.PATH}` });
+  assert.equal(lab("ssh", "echo one").status, 0);
+  assert.equal(lab("ssh", "echo two").status, 0);
+  assert.equal(JSON.parse(lab("status").stdout).ssh, true);
+  const calls = readFileSync(log, "utf8").trimEnd().split("\n").map((line) => line.split("\t"));
+  assert.equal(calls.length, 3);
+  for (const args of calls) {
+    assert.equal(args[args.indexOf("-S") + 1], join(vm, "ssh"));
+    assert.ok(args.includes("ControlMaster=auto"));
+    assert.ok(args.some((arg) => /^ControlPersist=[1-9]/.test(arg)));
+  }
+  assert.equal(calls[1].at(-2), "echo two");
+});
+
 test("win11-vm.sh create refuses a missing or non-ARM64 ISO", () => {
   assert.match(run("win11-vm.sh", ["create", join(scratch, "none.iso")]).stderr, /download Windows 11 ARM64/);
   writeFileSync(join(scratch, "Win11_x64.iso"), "");
