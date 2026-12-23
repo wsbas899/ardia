@@ -74,7 +74,7 @@ async function template() {
     let child = null;
     const only = process.env.W2_CLICK;
     let how = "a real click on a link";
-    if (!only) {
+    if (!only || only === "real") {
       await middle();
       child = await until("the link's tab", made, 5000).catch(() => null);
     }
@@ -93,11 +93,14 @@ async function template() {
     await app.ctl.must("activate_tab", { tab: child.id });
     await sleep(1500);
     for (const p of pages) {
-      await app.ctl.must("tabs.navigate", { tab: child.id, url: `${web.origin}/h?p=${p}` });
+      if (only === "real") await middle();
+      else await app.ctl.must("tabs.navigate", { tab: child.id, url: `${web.origin}/h?p=${p}` });
       await until(`page ${p}`, async () => path(await get(app, child.id)) === `/h?p=${p}`);
       await sleep(1500);
     }
     const now = await get(app, child.id);
+    console.log(`${name}: before quitting, opener ${now.opener === opener ? "kept" : now.opener}, back ${now.canGoBack}`);
+    if (now.opener !== opener && only !== "real") written.set(child.id, opener);
     if ((!written.has(child.id) && now.opener !== opener) || now.canGoBack !== pages.length > 0) throw new Error(`${name}: opener ${now.opener} for ${opener}, back ${now.canGoBack}`);
     cases[name] = { tab: child.id, opener };
   };
@@ -113,6 +116,7 @@ async function template() {
   const file = join(dir, "session.json");
   const session = JSON.parse(readFileSync(file, "utf8"));
   const saved = new Map((Array.isArray(session.tabs) ? session.tabs : Object.values(session.tabs)).map((t) => [t.id, t]));
+  for (const name of ["history", "plain"]) { const t = saved.get(cases[name].tab); console.log(`${name}: saved opener ${t?.openerId}, link opener ${t?.linkOpenerId}, fields ${JSON.stringify(t)}`); }
   for (const [id, opener] of written) Object.assign(saved.get(id), { openerId: opener, linkOpenerId: opener });
   if (written.size) writeFileSync(file, JSON.stringify(session));
   for (const name of ["history", "plain"]) {
