@@ -696,8 +696,6 @@ public final class WebTab: NSObject {
     let isCurrentEntry = !isProvisional && url != approvedTraversal && entries.currentItem?.url == url
     if !webView.isLoading || isCurrentEntry {
       saveMoveInPlace(to: url)
-    } else if (entries.backList + entries.forwardList).contains(where: { $0.url == url }) {
-      saveMoveOnceOnPage(to: url, in: webView)
     }
   }
 
@@ -705,18 +703,6 @@ public final class WebTab: NSObject {
     navigationCounter &+= 1
     lastCommittedURL = url
     session?.commitNavigation(self, navigationId: navigationCounter, transition: .link)
-  }
-
-  private func saveMoveOnceOnPage(to url: URL, in webView: WKWebView) {
-    let generation = committedGeneration
-    Task { [weak self, weak webView] in
-      webView?.callAsyncJavaScript("return location.href", arguments: [:], in: nil, in: .defaultClient) { [weak self, weak webView] result in
-        guard let self, let webView, self.webView === webView, self.committedGeneration == generation,
-          let address = try? result.get() as? String, address == url.absoluteString, url != self.lastCommittedURL else { return }
-        self.saveMoveInPlace(to: url)
-        self.commitMoveInPlace()
-      }
-    }
   }
 
   private func securityChanged() {
