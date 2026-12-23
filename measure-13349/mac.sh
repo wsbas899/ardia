@@ -27,7 +27,14 @@ swiftc -O measure-13349/label.swift -o "$home/label" & pids+=($!)
 clang -dynamiclib -fobjc-arc -framework AppKit -framework QuartzCore measure-13349/glass.m -o "$home/glass.dylib" & pids+=($!)
 for pid in "${pids[@]}"; do wait "$pid"; done
 codesign --force --sign - "$home/glass.dylib"
+for setting in reduceMotion reduceTransparency; do
+  defaults write com.apple.universalaccess "$setting" -bool false || sudo -n defaults write "$home/../Library/Preferences/com.apple.universalaccess" "$setting" -bool false || say "$setting could not be written"
+  defaults read com.apple.universalaccess "$setting" || true
+done
+xcrun swift measure-13349/screen.swift 1344 1008
+sleep 2
 { sw_vers; xcrun swift measure-13349/facts.swift; } | tee "$W2_OUT/facts.txt"
+if grep -Eq '"(reduceMotion|reduceTransparency)" : true' "$W2_OUT/facts.txt"; then say "motion or transparency is still reduced, so there is nothing to measure"; exit 1; fi
 caffeinate -d -i -u -t 6600 &
 code=0
 say "measuring"
@@ -49,6 +56,7 @@ if find "$W2_OUT" -name window.mov | grep -q .; then
   node measure-13349/film.mjs "$W2_OUT" || code=1
 fi
 find "$W2_OUT" -name frames.bin -size +60M -delete
+screencapture -x "$W2_OUT/end.png" || true
 du -sh "$W2_OUT"
 say "done with $code"
 exit "$code"
