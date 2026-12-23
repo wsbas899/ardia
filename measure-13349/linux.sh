@@ -7,7 +7,7 @@ mkdir -p "$W2_OUT" "$home/apps/before"
 base=https://github.com/ardia-browser/ardia/releases/download/v0.2.53-nightly.9 name=Ardia-0.2.53-nightly.9-linux-x64.tar.xz
 curl -fsSL -o "$home/$name" "$base/$name" &
 curl -fsSL -o "$home/$name.sha256" "$base/$name.sha256" &
-scripts/linux/apt-install.sh xvfb libgtk-3-0t64 libnss3 libasound2t64 libgbm1 mesa-vulkan-drivers libvulkan1 imagemagick x11-apps > "$W2_OUT/apt.log" 2>&1 || { tail -20 "$W2_OUT/apt.log"; exit 1; }
+scripts/linux/apt-install.sh xvfb libgtk-3-0t64 libnss3 libasound2t64 libgbm1 mesa-vulkan-drivers libvulkan1 imagemagick xdotool x11-apps > "$W2_OUT/apt.log" 2>&1 || { tail -20 "$W2_OUT/apt.log"; exit 1; }
 wait
 [ "$(sha256sum "$home/$name" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$home/$name.sha256")" ]
 tar -xJf "$home/$name" -C "$home/apps/before" --strip-components=1

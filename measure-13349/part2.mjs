@@ -55,17 +55,21 @@ async function template() {
   await until("the second profile", async () => (await app.profile()) === WORK);
   await sleep(6000);
   const cases = {};
-  const middle = { type: "click", x: 760, y: 420, native: true };
+  const middle = async () => {
+    if (!linux) return app.input({ type: "click", x: 760, y: 420, native: true });
+    const run = spawnSync("xdotool", ["mousemove", String(app.x + 760), String(app.y + 420), "sleep", "0.2", "click", "1"], { encoding: "utf8" });
+    if (run.status !== 0) throw new Error(`xdotool: ${run.stderr}`);
+  };
   const linkTab = async (name, pages) => {
     const opener = (await app.ctl.must("new_tab", { url: `${web.origin}/h?p=a&case=${name}` })).tab;
     await until("the opener", () => web.seen.some((s) => s.id === "a" && s.t > Date.now() - 15_000));
     await sleep(1500);
     const had = new Set((await tabs(app)).map((t) => t.id));
-    await app.input(middle);
+    await middle();
     const child = await until("the link's tab", async () => (await tabs(app)).find((t) => !had.has(t.id) && t.active));
     await sleep(1500);
     for (const p of pages) {
-      await app.input(middle);
+      await middle();
       await until(`page ${p}`, async () => path(await get(app, child.id)) === `/h?p=${p}`);
       await sleep(1500);
     }
