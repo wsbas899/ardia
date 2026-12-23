@@ -45,6 +45,7 @@ build() {
 }
 keep() {
   local side=$1 from=$work/apps/$1/Ardia.app
+  printf '%s %s\n' "$side" "$2" >> "$out/commits.txt"
   if [ ! -d "$out/$name" ]; then
     cp -cR "$from/Contents/Frameworks/$name" "$out/$name"
   elif ! diff -rq "$out/$name" "$from/Contents/Frameworks/$name"; then
@@ -54,7 +55,6 @@ keep() {
   fi
   cp -cR "$from" "$out/$side.app"
   rm -rf "${out:?}/$side.app/Contents/Frameworks/$name"
-  printf '%s %s\n' "$side" "$2" >> "$out/commits.txt"
 }
 build before "$BEFORE" 6300
 keep before "$BEFORE"
