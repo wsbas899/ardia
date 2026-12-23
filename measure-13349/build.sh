@@ -17,7 +17,9 @@ say() { printf 'W2 %s +%ss %s\n' "$(date -u +%H:%M:%S)" "$(($(date +%s) - began)
   df -h /
 } > "$out/logs/facts.txt" 2>&1 || say "a runner fact couldn't be read"
 cat "$out/logs/facts.txt"
-git fetch -q --depth=1 origin "$BEFORE" "$AFTER"
+only=${1:-}
+[ -z "$only" ] || [[ "$only" =~ ^[0-9a-f]{40}$ ]] || { echo "a full commit id"; exit 1; }
+git fetch -q --depth=1 origin "$BEFORE" "$AFTER" ${only:+"$only"}
 git worktree add -q --detach "$work/src" "$BEFORE"
 export CARGO_TARGET_DIR=$work/target
 name="Chromium Framework.framework"
@@ -56,6 +58,12 @@ keep() {
   cp -cR "$from" "$out/$side.app"
   rm -rf "${out:?}/$side.app/Contents/Frameworks/$name"
 }
+if [ -n "$only" ]; then
+  build part2 "$only" 6300
+  keep part2 "$only"
+  say "done"
+  exit 0
+fi
 build before "$BEFORE" 6300
 keep before "$BEFORE"
 if build after "$AFTER" 6300; then keep after "$AFTER"; else say "the after app is missing"; fi

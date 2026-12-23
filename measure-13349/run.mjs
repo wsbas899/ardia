@@ -41,7 +41,7 @@ async function step(app, web, row, act, rest = 1500) {
   return { ...row, t, cpu0, page: page ? page.t - t : null, what: page?.what ?? null, draws: after.frame_count - before.frame_count, renderer: [before.renderer, after.renderer], visible: after.visible };
 }
 
-export async function switches(app, web, { round, laps = 2, rest = 1500 }) {
+export async function switches(app, web, { round, laps = 2, rest = 1500, ways = WAYS }) {
   const rows = [];
   let on = 0;
   const one = async (way, to, first) => {
@@ -55,9 +55,9 @@ export async function switches(app, web, { round, laps = 2, rest = 1500 }) {
   };
   await app.input({ type: "move", ...AWAY });
   await sleep(300);
-  for (let i = 1; i < PROFILES; i++) await one(WAYS[(round + i) % 3], i, true);
+  for (let i = 1; i < PROFILES; i++) await one(ways[(round + i) % ways.length], i, true);
   for (let lap = 0; lap < laps; lap++)
-    for (const way of WAYS) {
+    for (const way of ways) {
       for (let i = PROFILES - 2; i >= 0; i--) await one(way, i, false);
       for (let i = 1; i < PROFILES; i++) await one(way, i, false);
     }
@@ -116,12 +116,12 @@ async function once(kind, side, round, web, options = {}) {
     if (!result.health?.visible) throw new Error("the window isn't visible");
     if (kind === "switch" || kind === "sidebar") {
       await app.sync();
-      result.rows = kind === "switch" ? await switches(app, web, { round, laps: options.laps ?? 1 }) : await sidebar(app, web, {});
+      result.rows = kind === "switch" ? await switches(app, web, { round, laps: options.laps ?? 1, ways: options.ways }) : await sidebar(app, web, {});
       await app.sync();
     } else if (kind === "filmswitch" || kind === "filmsidebar") {
       const stop = await recorder(app, out, options.movie);
       await sleep(400);
-      result.rows = kind === "filmswitch" ? await switches(app, web, { round, laps: options.laps ?? 1 }) : await sidebar(app, web, { hovers: 3, toggles: 6 });
+      result.rows = kind === "filmswitch" ? await switches(app, web, { round, laps: options.laps ?? 1, ways: options.ways }) : await sidebar(app, web, { hovers: 3, toggles: 6 });
       await stop();
     } else if (kind === "still") {
       await app.input({ type: "move", ...AWAY });

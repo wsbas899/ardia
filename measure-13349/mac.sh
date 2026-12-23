@@ -8,8 +8,16 @@ home=${HOME:?}/w2
 mkdir -p "$W2_OUT" "$home/apps" "$home/packed"
 say() { printf 'W2 %s %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 name="Chromium Framework.framework"
-for packed in "${AGENT_DOWNLOADS:?}"/*/*/artifact.tgz; do tar -xzf "$packed" -C "$home/packed"; done
-cat "$home/packed/commits.txt" | tee "$W2_OUT/commits.txt"
+for packed in "${AGENT_DOWNLOADS:?}"/*/*/artifact.tgz; do
+  tar -xzf "$packed" -C "$home/packed"
+  cat "$home/packed/commits.txt" | tee -a "$W2_OUT/commits.txt"
+done
+if [ -d "$home/packed/part2.app" ]; then
+  rm -rf "${home:?}/packed/before.app"
+  mv "$home/packed/after.app" "$home/packed/before.app"
+  mv "$home/packed/part2.app" "$home/packed/after.app"
+  say "before is part 1, after is part 1 and part 2"
+fi
 for side in before after; do
   [ -d "$home/packed/$side.app" ] || { say "no $side app"; continue; }
   mkdir -p "$home/apps/$side"
@@ -38,9 +46,9 @@ if grep -Eq '"(reduceMotion|reduceTransparency)" : true' "$W2_OUT/facts.txt"; th
 caffeinate -d -i -u -t 6600 &
 code=0
 say "measuring"
-node measure-13349/run.mjs "$plan" 2>&1 | tee "$W2_OUT/run.log" || code=1
+node "measure-13349/${W2_SCRIPT:-run}.mjs" "$plan" 2>&1 | tee "$W2_OUT/run.log" || code=1
 uptime
-node measure-13349/analyse.mjs "$W2_OUT" || code=1
+[ "${W2_SCRIPT:-run}" != run ] || node measure-13349/analyse.mjs "$W2_OUT" || code=1
 for look in light dark; do
   for state in open hidden peek hidden-again open-again; do
     for pair in "before-0 before-1" "after-0 after-1" "before-0 after-0" "before-1 after-1"; do
