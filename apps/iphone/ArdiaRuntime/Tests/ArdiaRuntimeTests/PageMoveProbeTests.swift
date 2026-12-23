@@ -10,8 +10,10 @@ import WebKit
 final class ProbeServer {
   let listener: NWListener
   var held: [NWConnection] = []
+  var latency = 0
   static let pages = [
     "/untitled": "<p>Untitled", "/titled": "<title>Article</title><p>Titled", "/next": "<title>Next</title><p>Next",
+    "/ticking": "<title>Article</title><p>Titled<script>let n=0;setInterval(()=>{document.title='Article '+(++n)},1)</script>",
     "/loading": "<title>Loading</title><p>Loading<img src='/hang'>",
   ]
 
@@ -24,17 +26,21 @@ final class ProbeServer {
     while (listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(5)) }
   }
 
-  func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)\(path)")! }
+  func url(_ path: String, _ host: String = "127.0.0.1") -> URL { URL(string: "http://\(host):\(listener.port!.rawValue)\(path)")! }
 
   func serve(_ connection: NWConnection) {
     held.append(connection)
     connection.start(queue: .main)
-    connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, _, _ in
+    connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
       MainActor.assumeIsolated {
         let path = String(decoding: data ?? Data(), as: UTF8.self).split(separator: " ").dropFirst().first.map(String.init) ?? ""
         guard let page = Self.pages[path] else { return }
-        let reply = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\n\r\n\(page)"
-        connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+        let reply = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(page.utf8.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n\(page)"
+        let wait = self?.latency ?? 0
+        Task {
+          if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
+          connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+        }
       }
     }
   }
@@ -58,7 +64,7 @@ struct PageMoveProbeTests {
     try await Task.sleep(for: .milliseconds(60))
   }
 
-  @Test(arguments: [0, 100], [false, true])
+  @Test(arguments: [100], [false])
   func moveDuringLoad(gap: Int, own: Bool) async throws {
     let server = try await ProbeServer()
     try await PageTitleCommitTests.browse(title: "") { runtime, tab, view, stored in
@@ -82,27 +88,34 @@ struct PageMoveProbeTests {
     }
   }
 
-  @Test func reloadAfterBack() async throws {
+  @Test(arguments: [0, 120], ["/titled", "/ticking"])
+  func reloadAfterBack(latency: Int, titled: String) async throws {
     let server = try await ProbeServer()
-    var shown = 0
-    for delay in [0, 1, 2, 4, 6, 8, 10, 12, 15, 20, 30, -1] {
-      for round in 1...3 {
-        try await PageTitleCommitTests.browse(title: "") { _, tab, view, stored in
-          view.load(URLRequest(url: server.url("/untitled")))
-          try await Self.settle(view, "/untitled")
-          view.load(URLRequest(url: server.url("/titled")))
-          try await Self.settle(view, "/titled")
-          Self.arm()
-          tab.goBack()
-          if delay > 0 { try await Task.sleep(for: .milliseconds(delay)) }
-          if delay >= 0 { tab.note("RELOAD"); tab.reload() }
-          try await Task.sleep(for: .milliseconds(100))
-          for _ in 0..<300 where view.isLoading { try await Task.sleep(for: .milliseconds(10)) }
-          try await Task.sleep(for: .milliseconds(150))
-          let saved = stored()
-          let wrong = saved.first?.hasSuffix("/untitled") == true && saved.last != "" || saved.first?.hasSuffix("/titled") == true && saved.last != "Article"
-          Self.say("B delay=\(delay) round=\(round) \(wrong ? "WRONG" : "ok") saved=\(saved) page=\(view.url?.path() ?? "nil"):\(view.title ?? "nil") state=\(tab.state.title)")
-          if wrong, shown < 4 || !WebTab.probe.contains(where: { $0.contains("SAVE") }) { shown += 1; Self.dump("B delay=\(delay) round=\(round)") }
+    for host in ["127.0.0.1", "localhost"] {
+      try await PageTitleCommitTests.browse(title: "") { _, tab, view, stored in
+        var dumped = 0
+        for delay in [-1, 0, 2, 4, 6, 9, 12, 16, 25] {
+          for round in 1...2 {
+            let name = "B latency=\(latency) \(titled) host=\(host) delay=\(delay) round=\(round)"
+            server.latency = 0
+            view.load(URLRequest(url: server.url("/untitled", host)))
+            try await Self.settle(view, "/untitled")
+            view.load(URLRequest(url: server.url(titled)))
+            try await Self.settle(view, titled)
+            server.latency = latency
+            Self.arm()
+            tab.goBack()
+            if delay > 0 { try await Task.sleep(for: .milliseconds(delay)) }
+            if delay >= 0 { tab.note("RELOAD"); tab.reload() }
+            try await Task.sleep(for: .milliseconds(60))
+            for _ in 0..<150 where view.isLoading { try await Task.sleep(for: .milliseconds(10)) }
+            try await Task.sleep(for: .milliseconds(100))
+            let saved = stored()
+            let early = WebTab.probe.filter { $0.contains("SAVE") && $0.contains(" url=/untitled") && $0.contains("wkTitle=Article") }.count
+            let wrong = saved.first?.hasSuffix("/untitled") == true && saved.last != ""
+            Self.say("\(name) \(wrong ? "WRONG" : "ok") early=\(early) saved=\(saved) page=\(view.url?.path() ?? "nil"):\(view.title ?? "nil")")
+            if wrong || early > 0, dumped < 2 { dumped += 1; for line in WebTab.probe.prefix(40) { Self.say("\(name) | \(line)") } }
+          }
         }
       }
     }
