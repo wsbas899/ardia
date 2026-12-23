@@ -110,11 +110,14 @@ async function template() {
   await sleep(4000);
   await app.quit();
   for (const name of readdirSync(dir)) if (/^profile-\d+\.json$|\.sock$|^Singleton/.test(name)) rmSync(join(dir, name), { force: true });
-  if (written.size) {
-    const file = join(dir, "session.json");
-    const session = JSON.parse(readFileSync(file, "utf8"));
-    for (const t of session.tabs) if (written.has(t.id)) t.openerId = written.get(t.id);
-    writeFileSync(file, JSON.stringify(session));
+  const file = join(dir, "session.json");
+  const session = JSON.parse(readFileSync(file, "utf8"));
+  const saved = new Map((Array.isArray(session.tabs) ? session.tabs : Object.values(session.tabs)).map((t) => [t.id, t]));
+  for (const [id, opener] of written) Object.assign(saved.get(id), { openerId: opener, linkOpenerId: opener });
+  if (written.size) writeFileSync(file, JSON.stringify(session));
+  for (const name of ["history", "plain"]) {
+    const t = saved.get(cases[name].tab);
+    if (t?.openerId !== cases[name].opener || t?.linkOpenerId !== cases[name].opener) throw new Error(`${name}: the saved tab has opener ${t?.openerId} and link opener ${t?.linkOpenerId}, not ${cases[name].opener}`);
   }
   writeFileSync(join(HOME, "cases.json"), JSON.stringify(cases));
   console.log("cases", JSON.stringify(cases));
