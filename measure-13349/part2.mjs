@@ -150,16 +150,19 @@ async function one(kind, side, round, cases, options) {
         if (!/no page open/.test(p.why ?? "")) throw new Error(`the probe said ${p.why}`);
         last = p.at;
       }
-      row.ok = Number.isFinite(row.pageBy);
+      if (!Number.isFinite(row.pageBy)) throw new Error("no engine page after 8 s");
+      row.ok = true;
     } else {
       Object.assign(row, await pressed(app, tab, kind === "stop" ? ["cmd-."] : kind === "back2" ? ["cmd-[", "cmd-["] : ["cmd-["], row.delay));
       await sleep(kind === "stop" ? SLOW + 2500 : 4500);
       const now = await get(app, tab);
       const list = await tabs(app);
-      row.active = list.find((x) => x.active && x.profile === WORK)?.id === tab ? "tab" : list.find((x) => x.active && x.profile === WORK)?.id === opener ? "opener" : "other";
+      row.profile = await app.profile();
+      if (row.profile !== WORK) throw new Error(`the switch did not happen: still in ${row.profile}`);
+      const shown = list.find((x) => x.active)?.id;
+      row.active = !shown ? "none" : shown === tab ? "tab" : shown === opener ? "opener" : "other";
       row.open = !!now;
       row.url = path(now);
-      row.profile = await app.profile();
       if (kind === "back1") row.ok = row.open && row.active === "tab" && row.url === "/h?p=c";
       if (kind === "back2") row.ok = row.open && row.active === "tab" && row.url === "/h?p=b";
       if (kind === "close") row.ok = !row.open && row.active === "opener";

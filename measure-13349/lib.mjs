@@ -98,10 +98,11 @@ export class App {
   }
   call(method, params) {
     this.sent.push(Date.now());
-    return this.ctl.call(method, params);
+    const given = linux && params?.actions ? { ...params, actions: params.actions.map((x) => (x.key ? { ...x, key: x.key.replaceAll("cmd-", "ctrl-") } : x)) } : params;
+    return this.ctl.call(method, given);
   }
   async input(...actions) {
-    const r = await this.call("input", { actions: linux ? actions.map((x) => (x.key ? { ...x, key: x.key.replaceAll("cmd-", "ctrl-") } : x)) : actions });
+    const r = await this.call("input", { actions });
     if (r.error) throw new Error(`input: ${r.error.message}`);
   }
   profile() {
