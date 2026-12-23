@@ -17,6 +17,7 @@ for side in before after; do
   [ -d "$home/apps/$side/Ardia.app/Contents/Frameworks/$name" ] || cp -cR "$home/packed/$name" "$home/apps/$side/Ardia.app/Contents/Frameworks/$name"
   codesign --verify --deep --strict "$home/apps/$side/Ardia.app"
 done
+if [ "${2:-}" = same ]; then rm -rf "${home:?}/apps/after"; cp -cR "$home/apps/before" "$home/apps/after"; say "both sides are the before app"; fi
 say "building the tools"
 pids=()
 swiftc -O scripts/benchmarks/desktop/acperf.swift -o "$home/acperf" & pids+=($!)

@@ -46,6 +46,7 @@ export async function switches(app, web, { round, laps = 2, rest = 1500 }) {
   let on = 0;
   const one = async (way, to, first) => {
     const from = on;
+    if (from === to) return;
     const row = await step(app, web, { way, from, to, first }, () => go(app, way, from, to), first ? 2600 : rest);
     const now = await app.profile();
     on = Array.from({ length: PROFILES }, (_, i) => coldProfileId(i)).indexOf(now);

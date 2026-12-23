@@ -27,17 +27,20 @@ export function clockOffset(sent, received) {
   return { ...best, of: sent.length };
 }
 
-export function burst(frames, from, until, still = 120) {
+export const slideMs = (row) => (row.way === "swipe" ? 700 : row.to !== undefined ? 450 : 600);
+
+export function burst(frames, from, until, still = 120, cap = Infinity) {
   const f = frames.filter((t) => t >= from && t < until);
   if (!f.length) return null;
   const run = [f[0]];
   for (const t of f.slice(1)) {
-    if (t - run.at(-1) > still) break;
+    if (run.length > 1 && t - run.at(-1) > still) break;
     run.push(t);
+    if (t - from > cap) break;
   }
   const gaps = run.slice(1).map((t, i) => t - run[i]);
   const span = run.at(-1) - run[0];
-  return { wait: f[0] - from, draws: run.length, rate: span > 0 ? ((run.length - 1) / span) * 1000 : NaN, longest: gaps.length ? Math.max(...gaps) : NaN, late: gaps.filter((g) => g > 25).length, span };
+  return { wait: f[0] - from, until: run.at(-1), draws: run.length, rate: span > 0 ? ((run.length - 1) / span) * 1000 : NaN, longest: gaps.length ? Math.max(...gaps) : NaN, late: gaps.filter((g) => g > 25).length, span };
 }
 
 export function traceRows(result, events) {
@@ -47,8 +50,9 @@ export function traceRows(result, events) {
   const rows = result.rows.map((row, i) => {
     const from = row.t + clock.offset;
     const until = i + 1 < result.rows.length ? result.rows[i + 1].t + clock.offset - 60 : from + 1500;
-    const work = main.filter((e) => e[1] >= from && e[1] < Math.min(until, from + 1500)).map((e) => e[2]);
-    return { ...row, ...burst(main.map((e) => e[1]), from, Math.min(until, from + 1500)), work: median(work), workMax: work.length ? Math.max(...work) : NaN };
+    const move = burst(main.map((e) => e[1]), from, Math.min(until, from + 1500), 120, slideMs(row));
+    const work = main.filter((e) => move && e[1] >= from && e[1] <= move.until).map((e) => e[2]);
+    return { ...row, ...move, work: median(work), workMax: work.length ? Math.max(...work) : NaN };
   });
   return { clock, rows };
 }
@@ -132,7 +136,7 @@ export function filmRows(result, film) {
     const firstIn = steps.find((i) => film.changed(i, ref, "list") > 0.004);
     if (firstIn === undefined) return { ...row, problem: "nothing moved" };
     const run = [firstIn];
-    for (const i of steps) if (i > firstIn && film.times[i] - film.times[run.at(-1)] < 130) run.push(i);
+    for (const i of steps) if (i > firstIn && film.times[i] - film.times[run.at(-1)] < 130 && film.times[run.at(-1)] - row.t < slideMs(row)) run.push(i);
     const t = run.map((i) => film.times[i]);
     const gaps = t.slice(1).map((v, i) => v - t[i]);
     const span = t.at(-1) - t[0];
@@ -208,7 +212,8 @@ export function main(root) {
   const say = [`runs ${runs.length}, failed ${runs.length - good.length}`];
   for (const r of runs.filter((r) => r.problem)) say.push(`failed: ${r.kind} ${r.side} ${r.round}: ${r.problem.split("\n")[0]}`);
   const traced = good.filter((r) => ["switch", "sidebar"].includes(r.kind)).map((r) => ({ ...r, ...traceRows(r, JSON.parse(readFileSync(join(r.dir, "trace.json"), "utf8"))) }));
-  for (const r of traced) if (r.clock.hits < r.clock.of * 0.9) say.push(`clock: ${r.kind} ${r.side} ${r.round} matched only ${r.clock.hits} of ${r.clock.of}`);
+  for (const r of good) for (const row of (r.rows ?? []).filter((x) => x.landed === false)) say.push(`left out: ${r.kind} ${r.side} ${r.round}: ${row.way} from ${row.from} did not land on ${row.to}`);
+  for (const r of traced) if (r.clock.hits < r.clock.of * 0.6) say.push(`clock: ${r.kind} ${r.side} ${r.round} matched only ${r.clock.hits} of ${r.clock.of}`);
   const summary = {};
   if (traced.length) {
     const c = compare(traced, [["rate", "draws per second while it moves", 1, "high"], ["longest", "longest gap between draws, ms", 1, "low"], ["late", "gaps over 25 ms", 1, "low"], ["wait", "input to first draw, ms", 1, "low"], ["work", "main thread per draw, ms", 2, "low"], ["workMax", "slowest draw, ms", 1, "low"], ["page", "input to page visible, ms", 0, "low"]]);
