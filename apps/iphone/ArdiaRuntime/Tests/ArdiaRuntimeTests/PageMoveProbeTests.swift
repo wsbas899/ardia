@@ -44,6 +44,10 @@ final class ProbeServer {
 struct PageMoveProbeTests {
   static func say(_ text: String) { Issue.record("PROBE \(text)") }
   static func dump(_ name: String) { for line in WebTab.probe { say("\(name) | \(line)") } }
+  static func ownBack(_ view: WKWebView) { view.evaluateJavaScript("history.back(); 1") { _, _ in } }
+  static func ask(_ tab: WebTab, _ view: WKWebView) {
+    view.callAsyncJavaScript("return location.pathname", arguments: [:], in: nil, in: .defaultClient) { result in tab.note("ASKED \(result)") }
+  }
   static func arm() {
     WebTab.probe = []
     WebTab.probeStart = ProcessInfo.processInfo.systemUptime
@@ -66,12 +70,8 @@ struct PageMoveProbeTests {
       try await Task.sleep(for: .milliseconds(200))
       Self.say("\(name) pushed stored=\(stored()) loading=\(view.isLoading)")
       Self.arm()
-      if own { view.evaluateJavaScript("history.back(); 1") { _, _ in } } else { tab.goBack() }
-      Task {
-        view.callAsyncJavaScript("return location.pathname", arguments: [:], in: nil, in: .defaultClient) { result in
-          tab.note("ASKED \(result)")
-        }
-      }
+      if own { Self.ownBack(view) } else { tab.goBack() }
+      Task { Self.ask(tab, view) }
       if gap > 0 { try await Task.sleep(for: .milliseconds(gap)) }
       tab.note("OPEN NEXT")
       view.load(URLRequest(url: server.url("/next")))
