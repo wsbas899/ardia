@@ -468,6 +468,7 @@ pub fn overlay(c: &Chrome, strip_bottom: f32) -> Option<AnyElement> {
     );
     let top = strip_bottom + CARD_GAP;
     let body = TabHoverCard::new(
+        c.state,
         tab,
         c.favicon(tab),
         crate::sidebar::strip_layout::FAVICON,

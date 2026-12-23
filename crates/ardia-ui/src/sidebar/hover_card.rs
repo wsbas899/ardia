@@ -1327,6 +1327,7 @@ fn actions(c: &Chrome, tab: &Tab) -> Vec<AnyElement> {
 
 pub fn tab_card(c: &Chrome, tab: &Tab) -> AnyElement {
     crate::window::chrome::TabHoverCard::new(
+        c.state,
         tab,
         c.favicon(tab),
         c.look.icon_points(16.),

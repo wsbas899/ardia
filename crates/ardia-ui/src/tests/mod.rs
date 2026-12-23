@@ -63,6 +63,7 @@ mod hot_path_scaling;
 #[cfg(debug_assertions)]
 mod hot_reload;
 mod hover_card_aim;
+mod hover_card_reload;
 mod hover_card_fade;
 mod hover_flicker;
 mod import_steps;

@@ -998,10 +998,20 @@ impl BrowserWindowView {
         {
             return true;
         }
+        let runs = |state: &BrowserState, tab: &TabId| {
+            state.tab(tab.as_str()).is_some_and(|t| t.page.has_page())
+        };
+        let started_or_stopped: Vec<&str> = tabs
+            .iter()
+            .filter(|tab| runs(&self.state, tab) != runs(next, tab))
+            .filter_map(|tab| next.tab(tab.as_str()))
+            .map(|t| t.pin_key())
+            .collect();
         next.window(own.as_str()).is_some_and(|w| {
             w.tab_ids.iter().any(|id| {
                 next.tab(id.as_str()).is_some_and(|t| {
-                    matches!(&t.page.kind, ardia_state::model::PageKind::Frozen { holder } if tabs.contains(holder))
+                    started_or_stopped.contains(&t.pin_key())
+                        || matches!(&t.page.kind, ardia_state::model::PageKind::Frozen { holder } if tabs.contains(holder))
                 })
             })
         })
