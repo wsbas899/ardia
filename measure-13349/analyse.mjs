@@ -174,6 +174,23 @@ export function filmRows(result, film) {
 
 const groupOf = (r) => (r.to !== undefined ? `${r.way}, ${r.first ? "first switch" : "repeated"}` : `${r.way} ${r.show ? "shows" : "hides"}, ${r.first ? "first" : "later"}`);
 
+export function leaning(data) {
+  const rows = data.filter((r) => r.pairs.length >= 5).map((r) => {
+    const lower = r.pairs.filter((x) => x < -1e-6).length, higher = r.pairs.filter((x) => x > 1e-6).length;
+    return { ...r, lower, higher, n: r.pairs.length };
+  });
+  const chance = (n, least) => {
+    let c = 1, sum = 0;
+    for (let k = 0; k <= n; k++) { if (k >= least) sum += c; c = (c * (n - k)) / (k + 1); }
+    return Math.min(1, (2 * sum) / 2 ** n);
+  };
+  const least = (n) => Math.ceil(n * 0.8);
+  const found = rows.filter((r) => Math.max(r.lower, r.higher) >= least(r.n));
+  const expected = rows.reduce((sum, r) => sum + chance(r.n, least(r.n)), 0);
+  const f = (v) => (Math.abs(v) < 10 ? v.toFixed(1) : v.toFixed(0));
+  return [`Rows where at least 8 of 10 pairs point the same way, whatever their size: ${found.length} of ${rows.length}. Chance alone would give about ${expected.toFixed(0)}, if the rows were independent.`, "", ...found.map((r) => `- ${r.name}: ${r.label}, ${r.before.toFixed(1)} before, ${r.after.toFixed(1)} after, pair difference ${median(r.pairs) > 0 ? "+" : ""}${f(median(r.pairs))}, ${Math.max(r.lower, r.higher)} of ${r.n} pairs ${r.lower > r.higher ? "lower" : "higher"}`)].join("\n");
+}
+
 export function compare(runs, keys) {
   const groups = new Map();
   for (const run of runs) for (const row of run.rows) {
@@ -181,7 +198,8 @@ export function compare(runs, keys) {
     const g = groupOf(row);
     if (!groups.has(g)) groups.set(g, { before: new Map(), after: new Map() });
     const side = groups.get(g)[run.side];
-    side.set(run.round, [...(side.get(run.round) ?? []), row]);
+    const pair = `${run.kind}-${run.round}-${run.appearance ?? ""}`;
+    side.set(pair, [...(side.get(pair) ?? []), row]);
   }
   const lines = ["| Input | Measure | n | Before: median (middle half) | After: median (middle half) | Pair difference: median (range) | Pairs lower / higher | Reading |", "|---|---|---:|---:|---:|---:|---:|---|"];
   const data = [];
@@ -194,10 +212,10 @@ export function compare(runs, keys) {
     const levels = [...g.before.values()].map((rows) => median(rows.map((x) => x[key] ?? NaN))).filter(Number.isFinite);
     const noise = quantile(levels, 0.75) - quantile(levels, 0.25);
     const oneWay = pairs.length >= 5 && Math.max(lower, higher) >= pairs.length - Math.floor(pairs.length / 8);
-    const reading = pairs.length < 5 ? "too few pairs" : oneWay && Math.abs(d) > noise ? ((d < 0) === (better === "low") ? "after is better" : "after is worse") : "no bigger than the noise";
+    const reading = pairs.length < 5 ? "too few pairs" : oneWay && Math.abs(d) > noise ? (better === "none" ? "differs" : (d < 0) === (better === "low") ? "after is better" : "after is worse") : "no bigger than the noise";
     const f = (v) => (Number.isFinite(v) ? v.toFixed(digits) : "–");
     lines.push(`| ${name} | ${label} | ${b.length}/${a.length} | ${f(median(b))} (${f(quantile(b, 0.25))}–${f(quantile(b, 0.75))}) | ${f(median(a))} (${f(quantile(a, 0.25))}–${f(quantile(a, 0.75))}) | ${d > 0 ? "+" : ""}${f(d)} (${f(Math.min(...pairs))} to ${f(Math.max(...pairs))}) | ${lower} / ${higher} | ${reading} |`);
-    data.push({ name, key, before: median(b), after: median(a), pairs, noise, reading });
+    data.push({ name, key, label, before: median(b), after: median(a), pairs, noise, reading });
   }
   return { table: lines.join("\n"), data };
 }
@@ -235,7 +253,7 @@ export function main(root) {
   const summary = {};
   if (traced.length) {
     const c = compare(traced, [["rate", "draws per second while it moves", 1, "high"], ["longest", "longest gap between draws, ms", 1, "low"], ["late", "gaps over 25 ms", 1, "low"], ["wait", "input to first draw, ms", 1, "low"], ["work", "main thread per draw, ms", 2, "low"], ["workMax", "slowest draw, ms", 1, "low"], ["page", "input to page visible, ms", 0, "low"]]);
-    say.push("", "## Draws the app handed over (no recording running)", "", c.table);
+    say.push("", "## Draws the app handed over (no recording running)", "", c.table, "", leaning(c.data));
     summary.trace = c.data;
   }
   const filmed = [];
@@ -248,8 +266,8 @@ export function main(root) {
     }
   }
   if (filmed.length) {
-    const c = compare(filmed, [["wait", "input to first visible movement, ms", 1, "low"], ["rate", "new pictures per second while it moves", 1, "high"], ["longest", "longest time without a new picture, ms", 1, "low"], ["late", "gaps over 25 ms", 1, "low"], ["firstStep", "first step of the slide, pt", 0, "low"], ["span", "length of the movement, ms", 0, "low"]]);
-    say.push("", "## Pictures in the window recording", "", c.table);
+    const c = compare(filmed, [["wait", "input to first visible movement, ms", 1, "low"], ["rate", "new pictures per second while it moves", 1, "high"], ["longest", "longest time without a new picture, ms", 1, "low"], ["late", "gaps over 25 ms", 1, "low"], ["span", "length of the movement, ms", 0, "none"]]);
+    say.push("", "## Pictures in the screen recording", "", c.table, "", leaning(c.data));
     for (const r of filmed) for (const row of r.rows.filter((x) => x.problem)) say.push(`${r.kind} ${r.side} ${r.round}: ${row.way} ${row.problem}`);
     summary.film = c.data;
     writeFileSync(join(root, "film-rows.json"), JSON.stringify(filmed.map(({ side, round, kind, appearance, rows }) => ({ side, round, kind, appearance, rows }))));
