@@ -48,7 +48,7 @@ async function until(what, read, timeout = 15_000) {
 async function template() {
   const dir = join(HOME, "template2");
   mkdirSync(dir, { recursive: true });
-  seed(dir, web.origin);
+  seed(dir, web.origin, { settings: { newTabLinksOpenIn: "tab" } });
   const app = await new App("before", dir).launch(web);
   await sleep(+(process.env.W2_SETTLE ?? 12_000));
   await app.input(key("cmd-alt-right"));
