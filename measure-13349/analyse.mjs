@@ -48,8 +48,9 @@ export function traceRows(result, events) {
   const main = events.filter((e) => e[0] === "frame.main").sort((a, b) => a[1] - b[1]);
   const clock = clockOffset(result.sent, received);
   const rows = result.rows.map((row, i) => {
-    const from = row.t + clock.offset;
-    const until = i + 1 < result.rows.length ? result.rows[i + 1].t + clock.offset - 60 : from + 1500;
+    const guess = (row.mono ?? row.t) + clock.offset;
+    const from = received.filter((r) => Math.abs(r - guess) < 12).sort((a, b) => Math.abs(a - guess) - Math.abs(b - guess))[0] ?? guess;
+    const until = i + 1 < result.rows.length ? (result.rows[i + 1].mono ?? result.rows[i + 1].t) + clock.offset - 60 : from + 1500;
     const move = burst(main.map((e) => e[1]), from, Math.min(until, from + 1500), 120, slideMs(row));
     const work = main.filter((e) => move && e[1] >= from && e[1] <= move.until).map((e) => e[2]);
     return { ...row, ...move, work: median(work), workMax: work.length ? Math.max(...work) : NaN };
@@ -106,21 +107,38 @@ export class Film {
     const p = this.parts.top, b = this.part(i, "top"), k = (Math.round(y * this.scale) * p.w + Math.round(x * this.scale)) * 4;
     return [b[k + 2], b[k + 1], b[k]];
   }
+  marks(i) {
+    this.known ??= new Map();
+    if (this.known.has(i)) return this.known.get(i);
+    const p = this.parts.list, s = this.part(i, "list"), out = new Uint8Array(p.w * p.h);
+    for (let y = 0; y < p.h; y++) for (let x = 1; x < p.w; x++) {
+      const k = (y * p.w + x) * 4;
+      out[y * p.w + x] = Math.abs(s[k + 1] - s[k - 3]) > 24 || Math.abs(s[k] - s[k - 4]) > 24 || Math.abs(s[k + 2] - s[k - 2]) > 24 ? 1 : 0;
+    }
+    this.known.set(i, out);
+    return out;
+  }
   shift(ref, i, forward) {
-    const p = this.parts.list, a = this.part(ref, "list"), b = this.part(i, "list");
-    const limit = Math.min(p.w - 30 * this.scale, 200 * this.scale);
+    const p = this.parts.list, a = this.marks(ref), b = this.marks(i);
+    const limit = p.w - 50 * this.scale;
     let best = { cost: Infinity, dx: 0 };
     for (let dx = 0; dx <= limit; dx++) {
       let cost = 0, n = 0;
-      for (let y = 0; y < p.h; y += 3)
-        for (let x = dx; x < p.w; x += 2) {
-          const from = (y * p.w + (forward ? x : p.w - 1 - x)) * 4, to = (y * p.w + (forward ? x - dx : p.w - 1 - x + dx)) * 4;
-          cost += Math.abs(a[from + 1] - b[to + 1]);
+      for (let y = 0; y < p.h; y++)
+        for (let x = dx; x < p.w; x++) {
+          const from = y * p.w + (forward ? x : p.w - 1 - x), to = y * p.w + (forward ? x - dx : p.w - 1 - x + dx);
+          if (!a[from] && !b[to]) continue;
+          cost += a[from] ^ b[to];
           n++;
         }
-      if (cost / n < best.cost - 0.02) best = { cost: cost / n, dx };
+      if (n > 40 && cost / n < best.cost) best = { cost: cost / n, dx };
     }
-    return best.dx / this.scale;
+    return { dx: best.dx / this.scale, cost: best.cost };
+  }
+  travelled(ref, i, end, forward, width) {
+    const left = this.shift(ref, i, forward), right = this.shift(end, i, !forward);
+    if (Math.min(left.cost, right.cost) > 0.45) return NaN;
+    return left.cost <= right.cost ? left.dx : width - right.dx;
   }
 }
 
@@ -143,7 +161,7 @@ export function filmRows(result, film) {
     const series = [ref, ...run].map((i) => { const red = film.red(i); return [Math.round((film.times[i] - row.t) * 10) / 10, film.edge(i), red.most, red.x, red.y]; });
     const out = { ...row, wait: t[0] - row.t, pictures: run.length, rate: span ? ((run.length - 1) / span) * 1000 : NaN, longest: gaps.length ? Math.max(...gaps) : NaN, late: gaps.filter((g) => g > 25).length, span, series };
     if (row.to !== undefined) {
-      const at = run.slice(0, 8).map((i) => film.shift(ref, i, row.to > row.from));
+      const at = run.slice(0, 8).map((i) => film.travelled(ref, i, inside.at(-1), row.to > row.from, 240));
       out.firstStep = at[0];
       out.shifts = at;
       const rest = film.red(ref);

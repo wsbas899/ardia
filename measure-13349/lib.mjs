@@ -27,7 +27,7 @@ export async function serve(extra) {
   const page = (id) => {
     const p = +(/cold-(\d+)/.exec(id)?.[1] ?? 0);
     return `<!doctype html><title>${id}</title><body style="margin:0;background:rgb(${PAGE_COLORS[p % 4]});font:20px sans-serif;color:#fff"><h1 style="margin:24px 40px;font-size:22px">Page ${p + 1}</h1><script>
-const say=(what)=>requestAnimationFrame(()=>requestAnimationFrame(()=>fetch("/seen?id=${id}&what="+what+"&t="+(performance.timeOrigin+performance.now()))));
+const say=(what)=>requestAnimationFrame(()=>requestAnimationFrame(()=>fetch("/seen?id=${id}&what="+what+"&t="+Date.now())));
 if(!document.hidden)say("load");document.addEventListener("visibilitychange",()=>{if(!document.hidden)say("shown")});</script>`;
   };
   const server = createServer((q, r) => {
@@ -60,7 +60,7 @@ export function seed(dir, origin, { hidden = false, appearance = "light", settin
   const by = {};
   session.tabs.forEach((t, i) => {
     const k = (by[t.profileId] = (by[t.profileId] ?? -1) + 1);
-    t.title = `A page with an ordinary title, number ${k + 1}`;
+    t.title = [`${k + 3} notes about gardens and rain`, `Train times, line ${k + 11}`, `Recipe ${k + 2}: bread, oil and salt`, `Old maps of towns, sheet ${k + 21}`][Object.keys(session.profiles).indexOf(t.profileId) % 4];
     t.favicon = `${origin}/icon?${i}`;
   });
   writeFileSync(join(dir, "session.json"), JSON.stringify(session));
@@ -97,7 +97,7 @@ export class App {
     return this;
   }
   call(method, params) {
-    this.sent.push(Date.now());
+    this.sent.push(performance.now());
     const given = linux && params?.actions ? { ...params, actions: params.actions.map((x) => (x.key ? { ...x, key: x.key.replaceAll("cmd-", "ctrl-") } : x)) } : params;
     return this.ctl.call(method, given);
   }

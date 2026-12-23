@@ -35,10 +35,11 @@ async function step(app, web, row, act, rest = 1500) {
   const n0 = web.seen.length;
   const cpu0 = Date.now();
   const t = await act();
+  const mono = t + performance.now() - Date.now();
   await sleep(Math.max(0, t + rest - Date.now()));
   const after = await app.health();
   const page = web.seen[n0];
-  return { ...row, t, cpu0, page: page ? page.t - t : null, what: page?.what ?? null, draws: after.frame_count - before.frame_count, renderer: [before.renderer, after.renderer], visible: after.visible };
+  return { ...row, t, mono, cpu0, page: page ? page.t - t : null, what: page?.what ?? null, draws: after.frame_count - before.frame_count, renderer: [before.renderer, after.renderer], visible: after.visible };
 }
 
 export async function switches(app, web, { round, laps = 2, rest = 1500, ways = WAYS }) {
@@ -99,7 +100,7 @@ const still = (app, file) => {
 
 async function once(kind, side, round, web, options = {}) {
   const name = `${kind}-${side}-${round}${options.appearance ? `-${options.appearance}` : ""}`;
-  const hidden = kind.startsWith("sidebar") || kind === "glass" || options.hidden;
+  const hidden = kind.includes("sidebar") || kind === "glass" || options.hidden;
   const dir = fresh(name, web, { hidden, appearance: options.appearance });
   const env = { ...options.env };
   if (kind === "switch" || kind === "sidebar") env.ARDIA_PROFILE = "trace";

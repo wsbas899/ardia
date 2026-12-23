@@ -9,7 +9,11 @@ mkdirSync(films, { recursive: true });
 const load = (n) => ({ dir: join(root, n), ...JSON.parse(readFileSync(join(root, n, "result.json"), "utf8")), meta: JSON.parse(readFileSync(join(root, n, "frames.json"), "utf8")) });
 const names = readdirSync(root).filter((n) => n.startsWith("film") && existsSync(join(root, n, "window.mov")) && existsSync(join(root, n, "frames.json")));
 const run = (args) => execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...args], { stdio: "inherit" });
-const cut = (film, row, lead, length) => ["-ss", String(Math.max(0, (row.t - film.meta.frames[0].t) / 1000 - lead)), "-t", String(length), "-i", join(film.dir, "window.mov")];
+const inMovie = (film, t) => {
+  const near = film.meta.frames.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+  return (near.host + t - near.t - film.meta.frames[0].host) / 1000;
+};
+const cut = (film, row, lead, length) => ["-ss", String(Math.max(0, inMovie(film, row.t) - lead)), "-t", String(length), "-i", join(film.dir, "window.mov")];
 
 for (const name of names.filter((n) => n.includes("-before-"))) {
   const other = name.replace("-before-", "-after-");

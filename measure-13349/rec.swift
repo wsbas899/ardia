@@ -15,7 +15,6 @@ final class Frames: NSObject, SCStreamOutput, @unchecked Sendable {
     var input: AVAssetWriterInput?
     var opened = false
     var lost = 0
-    let epoch = Date().timeIntervalSince1970 - CMClockGetTime(CMClockGetHostTimeClock()).seconds
     var parts: [(String, CGRect)] = []
 
     init(directory: URL, width: Int, height: Int, scale: Int, movie: Bool) throws {
@@ -47,6 +46,7 @@ final class Frames: NSObject, SCStreamOutput, @unchecked Sendable {
               let info = (CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
               let status = info[.status] as? Int, status == SCFrameStatus.complete.rawValue else { return }
         let time = buffer.presentationTimeStamp
+        let epoch = Date().timeIntervalSince1970 - CMClockGetTime(CMClockGetHostTimeClock()).seconds
         CVPixelBufferLockBaseAddress(image, .readOnly)
         let stride = CVPixelBufferGetBytesPerRow(image)
         let base = CVPixelBufferGetBaseAddress(image)!
@@ -58,7 +58,7 @@ final class Frames: NSObject, SCStreamOutput, @unchecked Sendable {
         }
         CVPixelBufferUnlockBaseAddress(image, .readOnly)
         raw.write(data)
-        rows.append(["t": (epoch + time.seconds) * 1000, "bytes": data.count])
+        rows.append(["t": (epoch + time.seconds) * 1000, "host": time.seconds * 1000, "bytes": data.count])
         if let writer, let input {
             if !opened { writer.startSession(atSourceTime: time); opened = true }
             if !input.isReadyForMoreMediaData || !input.append(buffer) { lost += 1 }
@@ -93,13 +93,15 @@ struct Record {
         let listing = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let mine = listing.windows.filter { $0.owningApplication?.processID == pid && $0.frame.width >= 600 && $0.frame.height >= 400 }
         guard let window = mine.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { throw Problem(reason: "no window") }
-        let filter = SCContentFilter(desktopIndependentWindow: window)
+        guard let display = listing.displays.first(where: { $0.frame.contains(window.frame) }) else { throw Problem(reason: "the window isn't wholly on one display") }
+        let filter = SCContentFilter(display: display, excludingWindows: [])
         let scale = Int(filter.pointPixelScale.rounded())
         let configuration = SCStreamConfiguration()
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: 120)
         configuration.queueDepth = 8
         configuration.showsCursor = false
-        configuration.ignoreShadowsSingleWindow = true
+        configuration.sourceRect = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+        configuration.scalesToFit = false
         configuration.captureResolution = .best
         configuration.width = Int(window.frame.width) * scale / 2 * 2
         configuration.height = Int(window.frame.height) * scale / 2 * 2

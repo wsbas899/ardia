@@ -10,7 +10,7 @@ const asked = [];
 const NEXT = { a: ["b", true], b: ["c", false], c: ["d", false] };
 
 const html = (id, next) => `<!doctype html><title>page ${id}</title><body style="margin:0;background:rgb(59,111,181);color:#fff;font:22px sans-serif">${next ? `<a href="/h?p=${next[0]}&from=${id}" ${next[1] ? "target=_blank" : ""} style="position:fixed;inset:0;color:#fff">page ${id}, a link everywhere</a>` : `page ${id}`}<script>
-const say=(what)=>fetch("/seen?id=${id}&what="+what+"&t="+(performance.timeOrigin+performance.now()));
+const say=(what)=>fetch("/seen?id=${id}&what="+what+"&t="+Date.now());
 addEventListener("pageshow",()=>say(document.hidden?"hidden":"load"));document.addEventListener("visibilitychange",()=>{if(!document.hidden)say("shown")});</script>`;
 
 const web = await serve((u, q, r) => {
