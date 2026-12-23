@@ -55,6 +55,10 @@ async function template() {
   await until("the second profile", async () => (await app.profile()) === WORK);
   await sleep(6000);
   const cases = {};
+  const pageClick = async (tab) => {
+    const r = await app.ctl.call("tabs.input", { tab, action: "click", x: 300, y: 300 });
+    if (r.error) throw new Error(`tabs.input: ${r.error.message}`);
+  };
   const middle = async () => {
     if (!linux) return app.input({ type: "click", x: 760, y: 420, native: true });
     const run = spawnSync("xdotool", ["mousemove", String(app.x + 760), String(app.y + 420), "sleep", "0.2", "click", "1"], { encoding: "utf8" });
@@ -65,11 +69,21 @@ async function template() {
     await until("the opener", () => web.seen.some((s) => s.id === "a" && s.t > Date.now() - 15_000));
     await sleep(1500);
     const had = new Set((await tabs(app)).map((t) => t.id));
-    await middle();
-    const child = await until("the link's tab", async () => (await tabs(app)).find((t) => !had.has(t.id) && t.active));
+    const made = async () => (await tabs(app)).find((t) => !had.has(t.id));
+    let child = null;
+    if (process.env.W2_CLICK !== "page") {
+      await middle();
+      child = await until("the link's tab", made, 5000).catch(() => null);
+    }
+    if (!child) {
+      await pageClick(opener);
+      child = await until("the link's tab after a click sent to the page", made);
+      console.log(`${name}: the tab came from a click sent to the page`);
+    }
+    await app.ctl.must("activate_tab", { tab: child.id });
     await sleep(1500);
     for (const p of pages) {
-      await middle();
+      await app.ctl.must("tabs.navigate", { tab: child.id, url: `${web.origin}/h?p=${p}` });
       await until(`page ${p}`, async () => path(await get(app, child.id)) === `/h?p=${p}`);
       await sleep(1500);
     }
