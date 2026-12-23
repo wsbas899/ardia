@@ -779,7 +779,7 @@ fn a_snapshot_never_pairs_new_spaces_with_the_revision_before_them() {
         );
         calls
     };
-    store.set_spaces(spaces("space-a")).unwrap();
+    store.set_spaces(spaces("space-a"), 0).unwrap();
     std::thread::scope(|scope| {
         let done = &done;
         let _stop = StopReaders(done);
@@ -800,7 +800,7 @@ fn a_snapshot_never_pairs_new_spaces_with_the_revision_before_them() {
             } else {
                 "space-b"
             };
-            store.set_spaces(spaces(current)).unwrap();
+            store.set_spaces(spaces(current), i64::from(call)).unwrap();
         }
     });
     assert_eq!(store.revision(), start + 20_000);
