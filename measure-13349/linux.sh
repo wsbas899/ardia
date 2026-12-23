@@ -17,7 +17,7 @@ Xvfb :77 -screen 0 1600x1000x24 -nolisten tcp &
 export DISPLAY=:77
 sleep 2
 code=0
-node measure-13349/run.mjs "$1" 2>&1 | tee "$W2_OUT/run.log" || code=1
+node "measure-13349/${2:-run}.mjs" "$1" 2>&1 | tee "$W2_OUT/run.log" || code=1
 import -window root "$W2_OUT/end.png" || true
-node measure-13349/analyse.mjs "$W2_OUT" || code=1
+[ "${2:-run}" != run ] || node measure-13349/analyse.mjs "$W2_OUT" || code=1
 exit "$code"

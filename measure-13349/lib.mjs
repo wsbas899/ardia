@@ -22,7 +22,7 @@ export const median = (xs) => {
   return s.length ? (s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN;
 };
 
-export async function serve() {
+export async function serve(extra) {
   const seen = [];
   const page = (id) => {
     const p = +(/cold-(\d+)/.exec(id)?.[1] ?? 0);
@@ -37,6 +37,8 @@ if(!document.hidden)say("load");document.addEventListener("visibilitychange",()=
       return r.writeHead(204).end();
     }
     if (u.pathname === "/icon") return r.writeHead(200, { "content-type": "image/svg+xml" }).end(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" rx="7" fill="hsl(${(+u.search.slice(1) * 47) % 360} 70% 50%)"/></svg>`);
+    const more = extra?.(u, q, r);
+    if (more) return;
     if (u.pathname !== "/static") return r.writeHead(404).end();
     r.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" }).end(page(u.searchParams.get("id")));
   });
