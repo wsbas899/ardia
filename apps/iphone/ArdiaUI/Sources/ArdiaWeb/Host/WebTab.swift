@@ -49,6 +49,13 @@ public final class WebTab: NSObject {
   var edgeSwipe: PastHistorySwipe?
   private var navigationCounter: UInt64 = 0
   private var pendingTransition: CoreTransition?
+  static var probe: [String] = []
+  static var probeStart = 0.0
+  func note(_ what: String) {
+    let ms = (ProcessInfo.processInfo.systemUptime - Self.probeStart) * 1000
+    let path: (URL?) -> String = { $0?.path() ?? "nil" }
+    Self.probe.append(String(format: "%.1f", ms) + " \(what) url=\(path(webView?.url)) cur=\(path(webView?.backForwardList.currentItem?.url)) last=\(path(lastCommittedURL)) loading=\(webView?.isLoading == true) prov=\(isProvisional) appr=\(path(approvedTraversal)) wkTitle=\(webView?.title ?? "nil")")
+  }
   private var isProvisional = false
   private var approvedTraversal: URL?
   private(set) var lastCommittedURL: URL?
@@ -621,7 +628,7 @@ public final class WebTab: NSObject {
     watch(\.hasOnlySecureContent) { tab, _ in tab.securityChanged() }
     watch(\.cameraCaptureState) { tab, _ in tab.captureChanged() }
     watch(\.microphoneCaptureState) { tab, _ in tab.captureChanged() }
-    watch(\.canGoBack) { tab, view in tab.state.canGoBack = view.canGoBack }
+    watch(\.canGoBack) { tab, view in tab.note("canGoBack"); tab.state.canGoBack = view.canGoBack }
     watch(\.canGoForward) { tab, view in tab.state.canGoForward = view.canGoForward }
     watch(\.themeColor) { tab, view in tab.themeChanged(view.themeColor) }
     watch(\.underPageBackgroundColor) { tab, view in
@@ -688,9 +695,11 @@ public final class WebTab: NSObject {
   }
 
   private func commitMoveInPlace() {
+    note("check")
     guard navigationCounter > 0, let webView, let url = webView.url, url != lastCommittedURL else { return }
     let isCurrentEntry = !isProvisional && url != approvedTraversal && webView.backForwardList.currentItem?.url == url
     guard !webView.isLoading || isCurrentEntry else { return }
+    note("SAVE current=\(isCurrentEntry)")
     navigationCounter &+= 1
     lastCommittedURL = url
     session?.commitNavigation(self, navigationId: navigationCounter, transition: .link)
@@ -887,6 +896,7 @@ extension WebTab: WKNavigationDelegate {
       if isMainFrame {
         preferences.preferredContentMode = desktopSite(for: request.url) ? .desktop : .mobile
         approvedTraversal = navigationAction.navigationType == .backForward && !request.isRedirect ? request.url : nil
+        note("policy type=\(navigationAction.navigationType.rawValue) \(request.url?.path() ?? "nil")")
       }
       return (.allow, preferences)
     }
@@ -915,6 +925,7 @@ extension WebTab: WKNavigationDelegate {
     startedGeneration &+= 1
     isProvisional = true
     approvedTraversal = nil
+    note("start")
     state.failure = nil
     refusedSite = nil
     snapshotTask?.cancel()
@@ -924,6 +935,7 @@ extension WebTab: WKNavigationDelegate {
     guard webView === self.webView else { return }
     committedGeneration = startedGeneration
     isProvisional = false
+    note("COMMIT")
     navigationCounter &+= 1
     lastCommittedURL = webView.url
     state.title = Self.title(of: webView)
@@ -970,6 +982,7 @@ extension WebTab: WKNavigationDelegate {
     guard webView === self.webView else { return }
     let error = error as NSError
     isProvisional = false
+    note("failed \(error.code)")
     recovery.loadFailed()
     state.isRetrying = false
     endRefresh()
